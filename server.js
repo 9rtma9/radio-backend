@@ -113,6 +113,7 @@ async function fetchOnlineRadioBox(url) {
   const tracks = [];
   const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
   let rowMatch;
+  let cursorMs = Date.now();
 
   while ((rowMatch = rowRegex.exec(html)) !== null && tracks.length < 30) {
     const rowHtml = rowMatch[1];
@@ -129,17 +130,18 @@ async function fetchOnlineRadioBox(url) {
     const title = parts.slice(1).join(' - ').trim();
 
     const now = new Date();
-    const startedAt = new Date(now);
+    const startedAt = new Date(cursorMs);
     const timeMatch = rawTime.match(/(\d{1,2}):(\d{2})/);
+
     if (timeMatch) {
       startedAt.setHours(parseInt(timeMatch[1], 10), parseInt(timeMatch[2], 10), 0, 0);
       if (startedAt.getTime() > now.getTime() + 5 * 60 * 1000) {
         startedAt.setDate(startedAt.getDate() - 1);
       }
-    } else if (rawTime.toLowerCase().includes('live')) {
-      // Keep current time for "Live" row
+      cursorMs = startedAt.getTime();
     } else {
-      continue;
+      if (tracks.length > 0) cursorMs -= 200 * 1000; // stagger ~3m20s backward
+      startedAt.setTime(cursorMs);
     }
 
     tracks.push({
