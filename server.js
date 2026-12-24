@@ -28,12 +28,12 @@ const STATION_SOURCES = {
   capital_birmingham: {
     name: 'Capital FM Birmingham',
     type: 'onlineradiobox',
-    url: 'https://onlineradiobox.com/uk/capitalbirmingham/playlist/'
+    url: 'https://onlineradiobox.com/uk/capital1022/playlist/'
   },
   heart_west_mids: {
     name: 'Heart West Midlands',
     type: 'onlineradiobox',
-    url: 'https://onlineradiobox.com/uk/heartwestmids/playlist/'
+    url: 'https://onlineradiobox.com/uk/heartwestmidlands/playlist/'
   },
   gaydio: {
     name: 'Gaydio',
@@ -43,7 +43,9 @@ const STATION_SOURCES = {
   kiss_fm: {
     name: 'KISS FM UK',
     type: 'onlineradiobox',
-    url: 'https://onlineradiobox.com/uk/kiss/playlist/'
+    url: 'https://onlineradiobox.com/uk/kissfmuk/playlist/'
+  }
+
   }
 };
 
