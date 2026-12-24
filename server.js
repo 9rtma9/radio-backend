@@ -35,12 +35,17 @@ const STATION_SOURCES = {
     type: 'onlineradiobox',
     url: 'https://onlineradiobox.com/uk/heartuk/playlist/'
   },
-  gaydio: {
+    gaydio: {
     name: 'Gaydio',
     type: 'onlineradiobox',
     url: 'https://onlineradiobox.com/uk/gaydio/playlist/'
+  },
+  capital_xtra: {
+    name: 'Capital XTRA',
+    type: 'onlineradiobox',
+    url: 'https://onlineradiobox.com/uk/capitalxtra/playlist/'
   }
-
+  
 };
 
 async function fetchBBC(serviceId) {
