@@ -10,6 +10,7 @@ const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const stationCache = {};
 
 const STATION_SOURCES = {
+
   bbc_radio_1: {
     name: 'BBC Radio 1',
     type: 'bbc',
@@ -47,6 +48,62 @@ const STATION_SOURCES = {
   }
   
 };
+const bpmCache = new Map();
+
+const CAMELOT_MAP = {
+  'Abm': '1A', 'G#m': '1A', 'B': '1B', 'Cb': '1B',
+  'Ebm': '2A', 'D#m': '2A', 'F#': '2B', 'Gb': '2B',
+  'Bbm': '3A', 'A#m': '3A', 'Db': '3B', 'C#': '3B',
+  'Fm': '4A', 'Ab': '4B', 'G#': '4B',
+  'Cm': '5A', 'Eb': '5B', 'D#': '5B',
+  'Gm': '6A', 'Bb': '6B', 'A#': '6B',
+  'Dm': '7A', 'F': '7B',
+  'Am': '8A', 'C': '8B',
+  'Em': '9A', 'G': '9B',
+  'Bm': '10A', 'D': '10B',
+  'F#m': '11A', 'Gbm': '11A', 'A': '11B',
+  'C#m': '12A', 'Dbm': '12A', 'E': '12B'
+};
+
+async function enrichWithBpmKey(tracks) {
+  const apiKey = process.env.GETSONGBPM_API_KEY;
+  if (!apiKey) return tracks;
+
+  return Promise.all(
+    tracks.map(async (track) => {
+      const cleanArtist = (track.artist || '').split(/feat\.?|ft\.?|&| x /i)[0].trim();
+      const cacheKey = `${cleanArtist.toLowerCase()}::${(track.title || '').toLowerCase()}`;
+
+      if (bpmCache.has(cacheKey)) {
+        return { ...track, ...bpmCache.get(cacheKey) };
+      }
+
+      try {
+        const lookup = encodeURIComponent(`song:${track.title} artist:${cleanArtist}`);
+        const url = `https://api.getsong.co/search/?api_key=${apiKey}&type=both&lookup=${lookup}`;
+        const res = await fetch(url, { headers: { 'User-Agent': 'LiveRadioTracker/1.0' } });
+        if (!res.ok) return track;
+
+        const data = await res.json();
+        const hit = Array.isArray(data.search) ? data.search[0] : null;
+        if (!hit) {
+          bpmCache.set(cacheKey, { bpm: null, key: null, camelot: null });
+          return track;
+        }
+
+        const bpm = hit.tempo ? Number(hit.tempo) : null;
+        const key = hit.key_of || null;
+        const camelot = key ? (CAMELOT_MAP[key] || null) : null;
+
+        const meta = { bpm, key, camelot };
+        bpmCache.set(cacheKey, meta);
+        return { ...track, ...meta };
+      } catch {
+        return track;
+      }
+    })
+  );
+}
 
 async function fetchBBC(serviceId) {
   const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?experience=domestic&limit=10`;
@@ -187,12 +244,12 @@ app.get('/api/:stationId/tracks', async (req, res) => {
     const recentTracks = tracks.filter(
       (t) => new Date(t.startedAt).getTime() >= cutoff
     );
-
+    const finalTracks = await enrichWithBpmKey(recentTracks.slice(0, 20));
     const payload = {
       station: source.name,
       stationId,
       updatedAt: new Date().toISOString(),
-              tracks: tracks.slice(0, 20)
+              tracks: finalTracks
     };
 
     stationCache[stationId] = { fetchedAt: now, payload };
