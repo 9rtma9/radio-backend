@@ -46,7 +46,6 @@ const STATION_SOURCES = {
     url: 'https://onlineradiobox.com/uk/kissfmuk/playlist/'
   }
 
-  }
 };
 
 async function fetchBBC(serviceId) {
