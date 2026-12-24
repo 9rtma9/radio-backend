@@ -241,10 +241,15 @@ app.get('/api/:stationId/tracks', async (req, res) => {
     }
 
     const cutoff = now - TWO_HOURS_MS;
-    const recentTracks = tracks.filter(
-      (t) => new Date(t.startedAt).getTime() >= cutoff
-    );
-    const finalTracks = await enrichWithBpmKey(recentTracks.slice(0, 20));
+const filteredTracks = tracks.filter(
+  (t) => new Date(t.startedAt).getTime() >= cutoff
+);
+// Keep 2h window for BBC, but don't wipe out Online Radio Box history if timestamps fall short
+const recentTracks = (source.type === 'bbc' && filteredTracks.length > 0)
+  ? filteredTracks
+  : tracks;
+const finalTracks = await enrichWithBpmKey(recentTracks.slice(0, 20));
+
     const payload = {
       station: source.name,
       stationId,
