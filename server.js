@@ -1,0 +1,176 @@
+// server.js — Live UK Radio Metadata Backend (All 7 Stations)
+const express = require('express');
+const cors = require('cors');
+
+const app = express();
+app.use(cors());
+
+const PORT = process.env.PORT || 3001;
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+const stationCache = {};
+
+const STATION_SOURCES = {
+  bbc_radio_1: {
+    name: 'BBC Radio 1',
+    type: 'bbc',
+    serviceId: 'bbc_radio_one'
+  },
+  bbc_radio_1_dance: {
+    name: 'Radio 1 Dance',
+    type: 'bbc',
+    serviceId: 'bbc_radio_one_dance'
+  },
+  bbc_1xtra: {
+    name: 'BBC Radio 1Xtra',
+    type: 'bbc',
+    serviceId: 'bbc_1xtra'
+  },
+  capital_birmingham: {
+    name: 'Capital FM Birmingham',
+    type: 'onlineradiobox',
+    url: 'https://onlineradiobox.com/uk/capitalbirmingham/playlist/'
+  },
+  heart_west_mids: {
+    name: 'Heart West Midlands',
+    type: 'onlineradiobox',
+    url: 'https://onlineradiobox.com/uk/heartwestmids/playlist/'
+  },
+  gaydio: {
+    name: 'Gaydio',
+    type: 'onlineradiobox',
+    url: 'https://onlineradiobox.com/uk/gaydio/playlist/'
+  },
+  kiss_fm: {
+    name: 'KISS FM UK',
+    type: 'onlineradiobox',
+    url: 'https://onlineradiobox.com/uk/kiss/playlist/'
+  }
+};
+
+async function fetchBBC(serviceId) {
+  const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?limit=30`;
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'LiveRadioTracker/1.0' }
+  });
+  if (!res.ok) throw new Error(`BBC API returned ${res.status}`);
+  const json = await res.json();
+
+  const items = json.data || [];
+  return items
+    .filter((item) => item.segment_type === 'music' || item.titles)
+    .map((item) => {
+      const titles = item.titles || {};
+      return {
+        artist: titles.primary || 'Unknown Artist',
+        title: titles.secondary || titles.tertiary || 'Unknown Track',
+        startedAt: item.offset?.now_playing
+          ? new Date().toISOString()
+          : item.start_time || new Date().toISOString(),
+        durationSec: item.duration || 210,
+        bpm: 124,
+        key: 'Am',
+        camelot: '8A'
+      };
+    });
+}
+
+async function fetchOnlineRadioBox(url) {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
+  });
+  if (!res.ok) throw new Error(`OnlineRadioBox returned ${res.status}`);
+  const html = await res.text();
+
+  const tracks = [];
+  const rowRegex = /<tr[^>]*>[\s\S]*?<td class="time">([^<]*)<\/td>[\s\S]*?<td class="track_history_item">([\s\S]*?)<\/td>[\s\S]*?<\/tr>/gi;
+  let match;
+
+  while ((match = rowRegex.exec(html)) !== null && tracks.length < 30) {
+    const rawTime = match[1].replace(/<[^>]+>/g, '').trim();
+    const rawTrack = match[2]
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&')
+      .replace(/&#039;/g, "'")
+      .replace(/&quot;/g, '"')
+      .trim();
+
+    if (!rawTrack || rawTrack.length < 3) continue;
+
+    const parts = rawTrack.split(' - ');
+    const artist = parts.length > 1 ? parts[0].trim() : 'Unknown Artist';
+    const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : rawTrack;
+
+    const now = new Date();
+    const startedAt = new Date(now);
+    const timeMatch = rawTime.match(/(\d{1,2}):(\d{2})/);
+    if (timeMatch) {
+      startedAt.setHours(parseInt(timeMatch[1], 10), parseInt(timeMatch[2], 10), 0, 0);
+      if (startedAt.getTime() > now.getTime() + 5 * 60 * 1000) {
+        startedAt.setDate(startedAt.getDate() - 1);
+      }
+    }
+
+    tracks.push({
+      artist,
+      title,
+      startedAt: startedAt.toISOString(),
+      durationSec: 200,
+      bpm: 124,
+      key: 'Am',
+      camelot: '8A'
+    });
+  }
+
+  return tracks;
+}
+
+app.get('/api/:stationId/tracks', async (req, res) => {
+  const { stationId } = req.params;
+  const source = STATION_SOURCES[stationId];
+
+  if (!source) {
+    return res.status(404).json({ error: `Unknown station: ${stationId}` });
+  }
+
+  try {
+    const now = Date.now();
+    const cached = stationCache[stationId];
+
+    if (cached && now - cached.fetchedAt < 20000) {
+      return res.json(cached.payload);
+    }
+
+    let tracks = [];
+    if (source.type === 'bbc') {
+      tracks = await fetchBBC(source.serviceId);
+    } else {
+      tracks = await fetchOnlineRadioBox(source.url);
+    }
+
+    const cutoff = now - TWO_HOURS_MS;
+    const recentTracks = tracks.filter(
+      (t) => new Date(t.startedAt).getTime() >= cutoff
+    );
+
+    const payload = {
+      station: source.name,
+      stationId,
+      updatedAt: new Date().toISOString(),
+      tracks: recentTracks.length > 0 ? recentTracks : tracks.slice(0, 20)
+    };
+
+    stationCache[stationId] = { fetchedAt: now, payload };
+    res.json(payload);
+  } catch (err) {
+    console.error(`[${stationId}] Fetch error:`, err.message);
+    res.status(502).json({ error: err.message, tracks: [] });
+  }
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, stations: Object.keys(STATION_SOURCES) });
+});
+
+app.listen(PORT, () => {
+  console.log(`Live Radio Tracker API running on port ${PORT}`);
+});
