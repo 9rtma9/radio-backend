@@ -48,57 +48,85 @@ const STATION_SOURCES = {
 };
 
 async function fetchBBC(serviceId) {
-  const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?experience=domestic&limit=10`;
+  const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?experience=domestic&limit=15`;
   const res = await fetch(url, {
     headers: { 'User-Agent': 'LiveRadioTracker/1.0' }
   });
   if (!res.ok) throw new Error(`BBC API returned ${res.status}`);
   const json = await res.json();
 
-  const items = json.data || [];
-  return items
-    .filter((item) => item.segment_type === 'music' || item.titles)
-    .map((item) => {
-      const titles = item.titles || {};
-      return {
-        artist: titles.primary || 'Unknown Artist',
-        title: titles.secondary || titles.tertiary || 'Unknown Track',
-        startedAt: item.offset?.now_playing
-          ? new Date().toISOString()
-          : item.start_time || new Date().toISOString(),
-        durationSec: item.duration || 210,
-        bpm: 124,
-        key: 'Am',
-        camelot: '8A'
-      };
-    });
+  const items = (json.data || []).filter(
+    (item) => item.segment_type === 'music' || item.titles
+  );
+
+  let cursorMs = Date.now();
+
+  return items.map((item, idx) => {
+    const titles = item.titles || {};
+    const durationSec = item.duration || 210;
+    const rawTime = item.start_time || item.offset?.start_time || item.published_time;
+
+    let startedAt;
+    if (rawTime && !isNaN(new Date(rawTime).getTime())) {
+      startedAt = new Date(rawTime).toISOString();
+      cursorMs = new Date(rawTime).getTime();
+    } else {
+      if (idx > 0) cursorMs -= durationSec * 1000;
+      startedAt = new Date(cursorMs).toISOString();
+    }
+
+    return {
+      artist: titles.primary || 'Unknown Artist',
+      title: titles.secondary || titles.tertiary || 'Unknown Track',
+      startedAt,
+      durationSec,
+      bpm: 124,
+      key: 'Am',
+      camelot: '8A'
+    };
+  });
+}
+
+function decodeHtml(str) {
+  return String(str || '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&#039;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 async function fetchOnlineRadioBox(url) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-GB,en;q=0.9'
+    }
   });
   if (!res.ok) throw new Error(`OnlineRadioBox returned ${res.status}`);
   const html = await res.text();
 
   const tracks = [];
-  const rowRegex = /<tr[^>]*>[\s\S]*?<td class="time">([^<]*)<\/td>[\s\S]*?<td class="track_history_item">([\s\S]*?)<\/td>[\s\S]*?<\/tr>/gi;
-  let match;
+  const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rowMatch;
 
-  while ((match = rowRegex.exec(html)) !== null && tracks.length < 30) {
-    const rawTime = match[1].replace(/<[^>]+>/g, '').trim();
-    const rawTrack = match[2]
-      .replace(/<[^>]+>/g, '')
-      .replace(/&amp;/g, '&')
-      .replace(/&#039;/g, "'")
-      .replace(/&quot;/g, '"')
-      .trim();
+  while ((rowMatch = rowRegex.exec(html)) !== null && tracks.length < 30) {
+    const rowHtml = rowMatch[1];
+    const tdMatches = [...rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)];
+    if (tdMatches.length < 2) continue;
 
-    if (!rawTrack || rawTrack.length < 3) continue;
+    const rawTime = decodeHtml(tdMatches[0][1]);
+    const rawTrack = decodeHtml(tdMatches[1][1]);
+
+    if (!rawTrack || rawTrack.length < 3 || !rawTrack.includes(' - ')) continue;
 
     const parts = rawTrack.split(' - ');
-    const artist = parts.length > 1 ? parts[0].trim() : 'Unknown Artist';
-    const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : rawTrack;
+    const artist = parts[0].trim();
+    const title = parts.slice(1).join(' - ').trim();
 
     const now = new Date();
     const startedAt = new Date(now);
@@ -108,6 +136,10 @@ async function fetchOnlineRadioBox(url) {
       if (startedAt.getTime() > now.getTime() + 5 * 60 * 1000) {
         startedAt.setDate(startedAt.getDate() - 1);
       }
+    } else if (rawTime.toLowerCase().includes('live')) {
+      // Keep current time for "Live" row
+    } else {
+      continue;
     }
 
     tracks.push({
