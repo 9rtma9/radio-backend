@@ -81,9 +81,9 @@ async function fetchBBC(serviceId) {
       title: titles.secondary || titles.tertiary || 'Unknown Track',
       startedAt,
       durationSec,
-      bpm: 124,
-      key: 'Am',
-      camelot: '8A'
+      bpm: null,
+      key: null,
+      camelot: null,
     };
   });
 }
@@ -151,9 +151,9 @@ async function fetchOnlineRadioBox(url) {
       title,
       startedAt: startedAt.toISOString(),
       durationSec: 200,
-      bpm: 124,
-      key: 'Am',
-      camelot: '8A'
+      bpm: null,
+      key: null,
+      camelot: null,
     });
   }
 
