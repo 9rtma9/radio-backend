@@ -48,7 +48,7 @@ const STATION_SOURCES = {
 };
 
 async function fetchBBC(serviceId) {
-  const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?limit=30`;
+  const url = `https://rms.api.bbc.co.uk/v2/services/${serviceId}/segments/latest?experience=domestic&limit=10`;
   const res = await fetch(url, {
     headers: { 'User-Agent': 'LiveRadioTracker/1.0' }
   });
