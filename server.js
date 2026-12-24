@@ -187,7 +187,7 @@ app.get('/api/:stationId/tracks', async (req, res) => {
       station: source.name,
       stationId,
       updatedAt: new Date().toISOString(),
-      tracks: recentTracks.length > 0 ? recentTracks : tracks.slice(0, 20)
+              tracks: tracks.slice(0, 20)
     };
 
     stationCache[stationId] = { fetchedAt: now, payload };
